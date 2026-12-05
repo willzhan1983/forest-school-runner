@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { addFuzzyShortFur } from './fuzzy-fur.js?v=standing-fur-20261002';
 import { addFuzzyPlushFur } from './fuzzy-plush-fur.js?v=plush-20261004';
-import { LANE_WIDTH, MAPS, warningLanes } from './engine.js?v=audit-20261014';
+import { LANE_WIDTH, MAPS, warningLanes, escapeLane } from './engine.js?v=forest-20261205';
 import { renderPixelRatio, sampleRenderQuality } from './render-quality.js';
 
 const MAP_LOOKS = {
@@ -242,6 +242,11 @@ export function createWorld(canvas, { sceneV2 = false } = {}) {
     const marker = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.9, 24), new THREE.MeshBasicMaterial({ color: 0xff7e27, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
     marker.rotation.x = -Math.PI / 2; marker.position.set(lane * LANE_WIDTH, 0.09, -9); marker.visible = false; scene.add(marker); return marker;
   });
+  const chevron = new THREE.Shape();
+  chevron.moveTo(-0.85,-0.7); chevron.lineTo(0,0.85); chevron.lineTo(0.85,-0.7);
+  chevron.lineTo(0,-0.05); chevron.closePath();
+  const routeArrow = new THREE.Mesh(new THREE.ShapeGeometry(chevron), new THREE.MeshBasicMaterial({color:0x89ffda, side:THREE.DoubleSide, toneMapped:false}));
+  routeArrow.rotation.x = -Math.PI / 2; routeArrow.visible = false; scene.add(routeArrow);
   const obstacleReady = {};
   const obstacleMaterials = sceneV2 ? Object.fromEntries(Object.entries(SCENE_OBSTACLES).flatMap(([mapId, types]) => Object.values(types).map(name => [name, new THREE.SpriteMaterial({
     map: new THREE.TextureLoader().load(`./assets/obstacles/${sceneVersion(mapId)}/${name}.png`, texture => { texture.colorSpace = THREE.SRGBColorSpace; obstacleReady[name] = true; }, undefined, () => { obstacleReady[name] = false; }),
@@ -572,10 +577,11 @@ export function createWorld(canvas, { sceneV2 = false } = {}) {
     shadow.scale.setScalar(menu ? 1.4 : 1 - Math.min(game.y, 2) * 0.18); shadow.material.opacity = 0.1 - Math.min(game.y, 2) * 0.025;
     cleanViews(obstacleViews, game.obstacles); cleanViews(pickupViews, game.pickups);
     const dangerLanes = warningLanes(game);
+    const target = escapeLane(game.lane, dangerLanes);
+    routeArrow.visible = running && target !== null;
+    if (routeArrow.visible) routeArrow.position.set(target * LANE_WIDTH, 0.12, -9);
     warningMarkers.forEach((marker, index) => {
       marker.visible = running && dangerLanes.includes(index - 1);
-      marker.material.opacity = 0.65 + Math.sin(clock * 12) * 0.25;
-      marker.scale.setScalar(1 + Math.sin(clock * 12) * 0.1);
     });
     for (const ob of game.obstacles) {
       if (!obstacleViews.has(ob.id)) obstacleViews.set(ob.id, makeObstacle(ob, mapId));

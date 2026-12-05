@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LEVELS, MAPS, Runner, seededRandom } from './engine.js';
+import { LEVELS, MAPS, Runner, seededRandom, warningLanes, escapeLane } from './engine.js';
 
 test('difficulty speeds use 1, 2, 3, 3.5 multipliers', () => {
   for (const [level, factor] of Object.entries({ easy: 1, normal: 2, hard: 3, nightmare: 3.5 })) {
@@ -37,6 +37,16 @@ function animalAt(game, distance = 1.2) {
   game.obstacles = [animal]; game.rows = [row];
   return animal;
 }
+
+test('landing after a precision jump cannot cause a hit on the cleared log', () => {
+  const game = isolated();
+  game.obstacles = [{ id: 1, type: 'log', lane: 0, distance: 0.1 }];
+  game.y = 1.08; game.vy = -4;
+  const hearts = game.hearts;
+  game.advance(0.08);
+  assert.ok(game.events.some(event => event.type === 'precision'));
+  assert.equal(game.hearts, hearts);
+});
 
 function take(kind, setup = () => {}) {
   const game = isolated('normal');
@@ -162,4 +172,18 @@ test('new item effects keep the 3000-point healing rule and negative items stay 
   magnet.pickups = [{ id: 3, kind: 'poison-mushroom', lane: 1, distance: 1.2, y: 0.85, taken: false }];
   magnet.advance(0.02);
   assert.equal(magnet.pickups[0].taken, false);
+});
+
+test('two-second route cue groups immediate hazards and keeps clear lanes stable', () => {
+  const game = new Runner(); game.reset('nightmare'); game.setBoost(true);
+  const ob = (lane, time) => ({lane, type:'log', distance:1.7 + time * game.speed});
+  game.obstacles = [ob(-1,1.85), ob(0,1.9), ob(1,2.1)];
+  assert.deepEqual(warningLanes(game), [-1,0]);
+  assert.equal(escapeLane(-1, warningLanes(game)), 1);
+  assert.equal(escapeLane(1, warningLanes(game)), 1);
+  game.obstacles[0].broken = true; game.obstacles[1].passed = true;
+  assert.deepEqual(warningLanes(game), []);
+  game.obstacles = [{lane:0,type:'animal',distance:1.7 + game.speed*2 + 2}];
+  assert.deepEqual(warningLanes(game), [0]);
+  assert.equal(escapeLane(0, [-1,0,1]), null);
 });

@@ -44,3 +44,15 @@ test('cancel and lost capture leave no pending tap', () => {
   assert.equal(canceled.action, null);
   assert.equal(reduceGesture(canceled.state, 'up', point(100, 100)).action, null);
 });
+
+test('horizontal drag crosses two lanes, reverses and releases without jumping', () => {
+  let r = reduceGesture(down(), 'move', point(130, 101));
+  assert.equal(r.action, 'right');
+  r = reduceGesture(r.state, 'move', point(200, 160));
+  assert.equal(r.action, 'right');
+  r = reduceGesture(r.state, 'move', point(127, 165));
+  assert.equal(r.action, 'left');
+  assert.equal(reduceGesture(r.state, 'up', point(127, 165)).action, null);
+  const fast = reduceGesture(down(), 'up', point(-5, 110));
+  assert.deepEqual([fast.action, fast.steps], ['left', 2]);
+});

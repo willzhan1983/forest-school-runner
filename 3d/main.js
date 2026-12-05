@@ -1,7 +1,7 @@
-import { Runner, LEVELS, MAPS, LANE_WIDTH, DASH_DURATION, DASH_COOLDOWN, seededRandom, collectibleFor, warningLanes } from './engine.js?v=audit-20261014';
-import { createWorld } from './world.js?v=wind-20261024';
+import { Runner, LEVELS, MAPS, LANE_WIDTH, DASH_DURATION, DASH_COOLDOWN, seededRandom, collectibleFor, warningLanes, escapeLane } from './engine.js?v=forest-20261205';
+import { createWorld } from './world.js?v=forest-20261205';
 import { createMapMusic } from './music.js';
-import { reduceGesture } from './gestures.js';
+import { reduceGesture } from './gestures.js?v=forest-20261205';
 const $ = s => document.querySelector(s);
 const testMode = new URLSearchParams(location.search).has('test');
 const testFuzzyModel = new URLSearchParams(location.search).has('testFuzzyModel');
@@ -130,8 +130,13 @@ function syncUI() {
   $('#mission').classList.toggle('done', game.mission.completed);
   $('#mission-alert').textContent = game.mission.completed ? '✓' : '!';
   const dangerLanes = warningLanes(game);
-  $('#animal-warning').hidden = !dangerLanes.length || game.mode !== 'running';
-  $('#animal-warning').textContent = dangerLanes.length ? `⚠ ${dangerLanes.map(lane => ['左跑道', '中跑道', '右跑道'][lane + 1]).join('、')} · 前方障碍，准备躲避` : '';
+  const target = escapeLane(game.lane, dangerLanes);
+  const laneName = ['左道', '中道', '右道'][target + 1];
+  const hint = !dangerLanes.length ? '' : target === null ? '前方多道有障碍' :
+    target === game.lane ? '↑ 保持' + laneName : (target < game.lane ? '← ' : '→ ') + '往' + laneName;
+  const warning = $('#animal-warning');
+  warning.hidden = !hint || game.mode !== 'running';
+  if (warning.textContent !== hint) warning.textContent = hint;
   const doodle = game.character === 'doodle';
   const activeSkill = doodle ? game.glide : game.dash;
   const dashState = activeSkill > 0 ? 'active' : game.cooldown > 0 ? 'cooling' : 'ready';
@@ -251,7 +256,9 @@ $('#scene').addEventListener('pointerdown', e => {
 });
 for (const type of ['move', 'up', 'cancel']) $('#scene').addEventListener(`pointer${type}`, e => {
   const result = reduceGesture(gesture, type, e); gesture = result.state;
-  if (result.action) action(result.action);
+  if (result.action) {
+    for (let step = 0; step < result.steps; step++) action(result.action);
+  }
   if (type !== 'move' && $('#scene').hasPointerCapture(e.pointerId)) $('#scene').releasePointerCapture(e.pointerId);
 });
 $('#scene').addEventListener('lostpointercapture', e => { gesture = reduceGesture(gesture, 'cancel', e).state; });

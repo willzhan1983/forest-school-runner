@@ -105,6 +105,7 @@ test('smaller landscape phones keep separate 44px pause and music targets', asyn
   assert.ok(music.w * 375 / 540 >= 44);
   assert.ok(link.h * 375 / 540 >= 44);
   assert.ok(music.x >= pause.x + pause.w);
+  assert.ok(game.sceneButton().x >= 14 + pause.w + 8, 'menu scene button never overlaps music button');
 });
 
 test('phone portrait keeps the landscape prompt visible', async () => {
