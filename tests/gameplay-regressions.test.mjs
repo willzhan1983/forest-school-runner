@@ -279,11 +279,11 @@ test('each 2D theme lasts about twenty seconds at the starting speed', async () 
   assert.equal(fsr.Game.themeAt, fsr.Game.speed * 60 * 20);
 });
 
-test('endless route loads all ten scenes and loops into lap two', async () => {
+test('endless route loads all eleven scenes including appleValley and loops into lap two', async () => {
   const game = await loadGame(); game.startGame();
   const state = game.Game;
-  const route = ['forest','classroom','treehouse','bamboo','amazon','huangshan','yakushima','sequoia','banff','fiordland'];
-  for (const index of [1,2,3,4,5,6,7,8,9,0]) {
+  const route = ['forest','classroom','treehouse','bamboo','amazon','huangshan','yakushima','sequoia','banff','fiordland','appleValley'];
+  for (const index of [1,2,3,4,5,6,7,8,9,10,0]) {
     const distance = state.distance;
     state.themeAt = distance - 1; state.themeBlend = 0.999;
     state.nextObstacleAt = 0;
@@ -291,12 +291,15 @@ test('endless route loads all ten scenes and loops into lap two', async () => {
     assert.equal(state.themeIndex, index);
     assert.ok(state.distance > distance);
     assert.equal(game.getObstacles().at(-1).themeId, route[index]);
-    if(index >= 5) assert.ok(game.loadedImages.includes('assets/backgrounds/' + route[index] + '-v1.jpg'));
+    if(index >= 5 && index <= 9) assert.ok(game.loadedImages.includes('assets/backgrounds/' + route[index] + '-v1.jpg'));
+    if(index === 10) assert.ok(game.loadedImages.includes('assets/apple-valley/bg.webp'));
   }
   assert.equal(state.lap, 2);
   const paths = game.loadedImages.filter(path => path.startsWith('3d/assets/'));
   assert.equal(paths.length, 6);
   await Promise.all(paths.map(path => access(new URL(path, root))));
+  await Promise.all(game.loadedImages.filter(path => path.startsWith('assets/'))
+    .map(path => access(new URL(path, root))));
   game.startGame(); assert.equal(state.lap, 1);
 });
 
@@ -344,5 +347,56 @@ test('double tapping catches a distant ring, traverses a long arc and allows ear
     }
     assert.ok(!p.swing && p.vy < 0);
     assert.equal(branch.swingUsed, true);
+    if (id === 'owl') {
+      assert.ok(p.jumps <= 1, 'owl retains midair double-jump after releasing a swing ring');
+    }
   }
+});
+
+test('default characters are not marked as custom uploads, and menu theme previews selected start scene', async () => {
+  const game = await loadGame();
+  assert.equal(game.CHARACTERS.cat.customPic, false);
+  assert.equal(game.CHARACTERS.owl.customPic, false);
+  assert.equal(game.menuTheme().id, 'forest');
+  game.nextStartScene();
+  assert.equal(game.menuTheme().id, 'classroom');
+  assert.ok(game.loadedImages.includes('assets/chars/fuzzy/v1-test/run_01.webp'));
+  assert.ok(game.loadedImages.includes('assets/items/biome-icons-v1.webp'));
+});
+
+test('keyboard slide ducks under low branches on ground and fast-falls in midair', async () => {
+  const game = await loadGame(); game.startGame();
+  const p = game.getPlayer();
+  game.doSlide();
+  assert.equal(p.sliding, true);
+  assert.equal(p.h, 38);
+  assert.ok(p.y > 442 - 44, 'ducking height clears lowBranch bottom');
+  game.requestJump();
+  assert.equal(p.sliding, false);
+  assert.equal(p.h, 68);
+  game.doSlide();
+  assert.ok(p.vy >= 12 && p.lift === 0, 'midair slide triggers fast-fall');
+});
+
+test('obstacle and platform spawners avoid horizontal overlap and dash accelerates distance', async () => {
+  const game = await loadGame(); game.startGame();
+  game.getPlatforms().length = 0;
+  game.getPlatforms().push({ x: 1000, y: 260, w: 120, h: 18 });
+  const safeObX = game.safeObstacleSpawnX(1000, 54);
+  assert.ok(safeObX >= 1000 + 120 + 110, 'obstacle pushed past conflicting platform');
+
+  game.getObstacles().length = 0;
+  game.getObstacles().push({ x: 1000, y: 390, w: 60, h: 52, dead: false });
+  const safePlX = game.safePlatformSpawnX(1000, 120);
+  assert.ok(safePlX >= 1000 + 60 + 95, 'platform pushed past conflicting obstacle');
+
+  const p = game.getPlayer();
+  const baseDist = game.Game.distance;
+  game.update(1);
+  const normalStep = game.Game.distance - baseDist;
+  p.dashing = true; p.dashTimer = 20;
+  const beforeDash = game.Game.distance;
+  game.update(1);
+  const dashStep = game.Game.distance - beforeDash;
+  assert.ok(dashStep > normalStep * 2, 'dashing accelerates distance and scroll');
 });

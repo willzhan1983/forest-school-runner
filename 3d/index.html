@@ -30,7 +30,7 @@
         <button id="start-btn" class="primary" disabled><span>正在唤醒森林…</span><span aria-hidden="true">↗</span></button>
         <div class="menu-foot"><span>个人最佳 <b id="best">0</b> 分</span><a href="https://willzhan1983.github.io/forest-school-runner/" target="_blank" rel="noopener">玩原来的 2D 版 ↗</a></div>
       </div>
-      <aside class="field-note"><span>THE LITTLE FOREST TRAIL</span><b>一条小路，无限冒险。</b><p>左右换道 · 向上跳跃 · 向下滑铲</p></aside>
+      <aside class="field-note"><span>THE LITTLE FOREST TRAIL</span><b>一条小路，无限冒险。</b><p>短划换一道，长拖可连换 · 上滑跳跃 · 下滑滑铲</p></aside>
       <div class="menu-controls"><span><kbd>A</kbd><kbd>D</kbd> 换道</span><span><kbd>W</kbd><kbd>↑</kbd> 加速</span><span><kbd>空格</kbd> 跳跃</span><span><kbd>↓</kbd> 滑铲</span><span><kbd>Shift</kbd> <span id="skill-control-hint">冲刺</span></span></div>
     </section>
     <section id="hud" hidden aria-label="游戏信息">
@@ -49,7 +49,7 @@
   </main>
   <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
   <script type="module">
-    import('./main.js?v=wind-20261024').catch(error => {
+    import('./main.js?v=forest-20261205').catch(error => {
       console.error(error);
       document.querySelector('#failure').hidden = false;
       document.querySelector('#failure-copy').textContent = '3D 加载失败。可刷新重试，或先玩原来的 2D 版本。';

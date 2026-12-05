@@ -4,7 +4,8 @@ global.createFSRAudio = function(dayPhase, sceneIndex){
 var phrases = [
   [0,2,4,2,1,0,3,2], [2,1,0,2,3,2,1,0], [0,3,2,4,3,1,2,0],
   [4,2,1,0,1,3,2,0], [0,1,3,1,4,2,1,0], [3,4,2,1,0,2,1,0],
-  [1,0,2,3,1,2,0,0], [0,2,3,4,2,3,1,0], [4,3,1,2,4,2,1,0], [2,4,3,1,0,1,2,0]
+  [1,0,2,3,1,2,0,0], [0,2,3,4,2,3,1,0], [4,3,1,2,4,2,1,0], [2,4,3,1,0,1,2,0],
+  [0,2,3,4,3,2,1,0]
 ];
 var pitches = [293.66,329.63,392,440,523.25];
 var Audio2 = {
@@ -124,7 +125,8 @@ var Audio2 = {
 
       /* 主旋律：夜里降八度 */
       var scene = sceneIndex ? sceneIndex() : 0;
-      var f = pitches[phrases[scene][i % 8]] * (nAmt > 0.5 ? 0.5 : 1);
+      var phrase = phrases[((scene % phrases.length) + phrases.length) % phrases.length];
+      var f = pitches[phrase[i % 8]] * (nAmt > 0.5 ? 0.5 : 1);
       if(i % 8 !== 7) this._musicNote(f, t, m.beat * 1.15, 0.045 * vol, scene % 2 ? 'triangle' : 'sine');
 
       /* 贝斯：每 2 步一个根音 */

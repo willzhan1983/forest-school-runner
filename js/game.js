@@ -32,7 +32,7 @@ const CHARACTERS = {
        rowRun / rowJump / rowSlide  跑、跳、滑铲各在第几行（从 0 开始）  */
     sheet:{ src:null, cols:6, rows:1, frameW:64, frameH:64, fps:12,
             rowRun:0, rowJump:0, rowSlide:0, rowHurt:null, img:null },
-    sprite:null, spriteReady:false, sheetReady:false
+    sprite:null, spriteReady:false, sheetReady:false, customPic:false
   },
   owl:{
     id:'owl', name:'涂涂', enName:'Doodle',
@@ -43,18 +43,18 @@ const CHARACTERS = {
     /* ★ 序列帧图，参数含义同上（猫那段有详细说明） */
     sheet:{ src:null, cols:6, rows:1, frameW:64, frameH:64, fps:12,
             rowRun:0, rowJump:0, rowSlide:0, rowHurt:null, img:null },
-    sprite:null, spriteReady:false, sheetReady:false
+    sprite:null, spriteReady:false, sheetReady:false, customPic:false
   }
 };
 
-/* 测试素材只在 URL 带 ?testSprites=1 时加载；默认继续使用现有角色与回退逻辑。 */
-const USE_EXTRACTED_TEST_SPRITES = typeof URLSearchParams !== 'undefined' &&
-  !!(window.location && new URLSearchParams(window.location.search || '').has('testSprites'));
+/* 默认启用角色动作序列帧（WebP 优先、PNG 回退）；传 ?legacySprites=1 可切回旧单图模式。 */
+const USE_EXTRACTED_TEST_SPRITES = !(typeof URLSearchParams !== 'undefined' &&
+  window.location && new URLSearchParams(window.location.search || '').has('legacySprites'));
 /* 已确认的场景与道具默认启用；图片加载失败时仍使用原 Canvas 画面。 */
 const USE_TEST_SCENE_ASSETS = true;
 const TEST_SCENE_ASSETS = {
   huangshan:{}, yakushima:{}, sequoia:{}, banff:{}, fiordland:{},
-  bamboo:{}, amazon:{},
+  bamboo:{}, amazon:{}, appleValley:{},
   forest:{ distant:null, middle:null, foreground:null, canopy:null, log:null },
   classroom:{ distant:null, middle:null, foreground:null },
   treehouse:{ distant:null, middle:null, foreground:null }
@@ -67,6 +67,14 @@ const TEST_SCENE_FILES = {
   fiordland:{ distant:'assets/backgrounds/fiordland-v1.jpg' },
   bamboo:{ distant:'3d/assets/backgrounds/china-landscape-v1.jpg', stump:'3d/assets/obstacles/v2/bamboo-stumps.png', forestLog:'3d/assets/obstacles/v2/fallen-bamboo.png' },
   amazon:{ distant:'3d/assets/backgrounds/amazon-landscape-v1.jpg', stump:'3d/assets/obstacles/v3/amazon-roots.png', forestLog:'3d/assets/obstacles/v3/amazon-fallen-log.png' },
+  appleValley:{
+    distant:{ url:'assets/apple-valley/bg.webp', fallbackUrl:'assets/apple-valley/bg.jpg' },
+    rock:'assets/apple-valley/stone-pile.webp',
+    stump:'assets/apple-valley/leaf-pile.webp',
+    forestLog:'assets/apple-valley/branch-pile.webp',
+    acorn:'assets/apple-valley/red-apple.webp',
+    book:'assets/apple-valley/golden-apple.webp'
+  },
   forest:{ distant:'assets/backgrounds/forest/v1-test/distant-lake.webp', middle:'assets/backgrounds/forest/v1-test/middle-treeline.webp', foreground:'assets/backgrounds/forest/v1-test/foreground-bushes.webp', canopy:'assets/backgrounds/forest/v1-test/canopy-frame.webp', log:'assets/obstacles/forest/v1-test/fallen-log.png' },
   classroom:{ distant:'assets/backgrounds/classroom/v1-test/distant-classroom.webp', middle:'assets/backgrounds/classroom/v1-test/middle-schoolyard.webp', foreground:'assets/backgrounds/classroom/v1-test/foreground-stationery.webp' },
   treehouse:{ distant:'assets/backgrounds/treehouse/v1-test/distant-treehouses.webp', middle:'assets/backgrounds/treehouse/v1-test/middle-lanterns.webp', foreground:'assets/backgrounds/treehouse/v1-test/foreground-moss.webp' }
@@ -80,9 +88,9 @@ const TEST_OBJECT_ASSETS = {
   forestBranch:null, classroomCrate:null, treehouseStump:null
 };
 const TEST_OBJECT_FILES = {
-  worldProps:'assets/items/world-props-v1.png',
-  biomeIcons:'assets/items/biome-icons-v1.png',
-  biomeObstacles:'assets/obstacles/biome-obstacles-v1.png',
+  worldProps:'assets/items/world-props-v1.webp',
+  biomeIcons:'assets/items/biome-icons-v1.webp',
+  biomeObstacles:'assets/obstacles/biome-obstacles-v1.webp',
   forestThorn:'assets/obstacles/forest/v2-test/thorn-bramble.png',
   classroomDesk:'assets/obstacles/classroom/v2-test/desk-books.png',
   treehouseCrate:'assets/obstacles/treehouse/v2-test/moss-crate.png',
@@ -107,12 +115,16 @@ const TEST_OBJECT_FILES = {
 var swingRingImages = {};
 function ensureTestSceneAssets(themeId){
   if(!swingRingImages[themeId]){
-    swingRingImages[themeId] = window.FSRAssets.load('assets/items/swing-rings/'+themeId+'.png');
+    swingRingImages[themeId] = window.FSRAssets.load('assets/items/swing-rings/'+themeId.toLowerCase()+'.png');
   }
   if(!USE_TEST_SCENE_ASSETS || !TEST_SCENE_FILES[themeId]) return;
   Object.keys(TEST_SCENE_FILES[themeId]).forEach(function(key){
     if(TEST_SCENE_ASSETS[themeId][key]) return;
-    TEST_SCENE_ASSETS[themeId][key] = window.FSRAssets.load(TEST_SCENE_FILES[themeId][key], { onStatus:updateAssetStatus });
+    var entry = TEST_SCENE_FILES[themeId][key];
+    var url = typeof entry === 'string' ? entry : entry.url;
+    var opts = { onStatus:updateAssetStatus };
+    if(entry && typeof entry === 'object' && entry.fallbackUrl) opts.fallbackUrl = entry.fallbackUrl;
+    TEST_SCENE_ASSETS[themeId][key] = window.FSRAssets.load(url, opts);
   });
 }
 var assetNoticeTimer = null;
@@ -156,9 +168,8 @@ function loadTestActionSprites(){
     Object.keys(TEST_SPRITE_FILES[id]).forEach(function(state){
       var files = Array.isArray(TEST_SPRITE_FILES[id][state]) ? TEST_SPRITE_FILES[id][state] : [TEST_SPRITE_FILES[id][state]];
       c.testSprites[state] = files.map(function(file){
-        var img = new Image();
-        img.src = root + file;
-        return img;
+        var webpFile = file.replace(/\.png$/i, '.webp');
+        return window.FSRAssets.load(root + webpFile, { fallbackUrl: root + file });
       });
     });
   });
@@ -181,7 +192,7 @@ function runFrameIndex(phase, count){
 }
 
 function testActionSprite(c, p){
-  if(!USE_EXTRACTED_TEST_SPRITES || !c.testSprites) return null;
+  if(!USE_EXTRACTED_TEST_SPRITES || !c.testSprites || c.customPic) return null;
   var state = testActionState(c, p);
   var frames = c.testSprites[state];
   if(!frames || !frames.length) return null;
@@ -222,6 +233,7 @@ function applyPic(id, dataUrl, frames){
   var c = CHARACTERS[id];
   var img = new Image();
   img.onload = function(){
+    c.customPic = true;
     if(frames > 1){
       c.sheet.src = dataUrl;
       c.sheet.cols = frames;
@@ -276,8 +288,6 @@ function bindPicInput(){
 /* 打开时自动恢复上次上传的图片 */
 function restoreSavedPics(){
   ['cat','owl'].forEach(function(id){
-    var c = CHARACTERS[id];
-    if(c.spriteSrc || (c.sheet && c.sheet.src)) return;
     try{
       var saved = localStorage.getItem('fsr_pic_' + id);
       if(!saved) return;
@@ -306,6 +316,7 @@ window.addEventListener('keydown', function(e){
       if(!Input.keys[k] && !e.repeat) pressJump(k);
       Input.jumpHeld = true;
     }
+    if(k==='arrowdown'||k==='s'){ if(!Input.keys[k]) doSlide(); }
     if(k==='d'||k==='shift'){ if(!Input.keys[k]) doSkill(); }
     if((k==='p'||k==='escape') && !e.repeat){ Game.paused=!Game.paused; Audio2.click(); }
   }else{
@@ -526,7 +537,9 @@ var THEMES = [
   { id:'banff', name:'加拿大 · 班夫', sky:['#d7ece3','#accacd'], far:'#91aca4', mid:'#608476', near:'#476e5d',
     ground:'#827b70', groundTop:'#98b1a0', line:'#6b7959' },
   { id:'fiordland', name:'新西兰 · 峡湾国家公园', sky:['#d7ece3','#accacd'], far:'#91aca4', mid:'#608476', near:'#476e5d',
-    ground:'#685f4b', groundTop:'#76a169', line:'#6b7959' }
+    ground:'#685f4b', groundTop:'#76a169', line:'#6b7959' },
+  { id:'appleValley', name:'秋 日 苹 果 谷', sky:['#fde5b4','#f6b97a'], far:'#d89a56', mid:'#c47b3c', near:'#8f5a2b',
+    ground:'#9c6838', groundTop:'#d99b43', line:'#7a4d24' }
 ];
 
 /* ===== 6. 游戏状态 ===== */
@@ -535,8 +548,20 @@ if(typeof URLSearchParams !== 'undefined'){
   var sceneParam = new URLSearchParams(window.location.search).get('scene');
   startScene = Math.max(0, THEMES.findIndex(function(t){ return t.id === sceneParam; }));
 }
-function sceneButton(){ return {x:80,y:16,w:204,h:48}; }
+if(startScene > 0) ensureTestSceneAssets(THEMES[startScene].id);
+function sceneButton(){
+  var mr = menuMusicBtnRect();
+  return { x: mr.x + mr.w + 10, y: 16, w: 216, h: Math.max(48, mr.h - 4) };
+}
 function nextStartScene(){ startScene = (startScene + 1) % THEMES.length; ensureTestSceneAssets(THEMES[startScene].id); }
+function menuTheme(){
+  var a = THEMES[startScene] || THEMES[0];
+  return {
+    id:a.id, name:a.name, sky0:a.sky[0], sky1:a.sky[1],
+    far:a.far, mid:a.mid, near:a.near,
+    ground:a.ground, groundTop:a.groundTop, line:a.line
+  };
+}
 var Game = {
   state:'menu', charId:'cat', paused:false,
   score:0, books:0, acorns:0, lives:3, maxLives:3, nextHealScore:TUNING.healEvery,
@@ -1133,10 +1158,29 @@ function drawBackground(th){
     ctx.restore();
   }
 
-  /* 夜晚整体压暗 */
+  /* 夜晚整体压暗 + 月亮与星光（让有远景图的场景也清晰呈现昼夜变化） */
   if(night > 0){
     ctx.fillStyle = 'rgba(12,20,55,' + night + ')';
     ctx.fillRect(0, 0, W, H);
+    if(night > 0.08){
+      var moonA = Math.min(1, (night - 0.08) / 0.25);
+      ctx.save();
+      ctx.globalAlpha = moonA * 0.9;
+      ctx.fillStyle = '#edf2ff';
+      ctx.beginPath(); ctx.arc(W - 118, 80, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = moonA * 0.28;
+      ctx.fillStyle = '#cfd9ff';
+      ctx.beginPath(); ctx.arc(W - 118, 80, 36, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff9d6';
+      for(var st = 0; st < 12; st++){
+        var sx = (st * 83 + 57) % (W - 60) + 30;
+        var sy = 26 + (st * 47) % 130;
+        var tw = 0.4 + 0.6 * Math.abs(Math.sin(Game.time * 0.04 + st));
+        ctx.globalAlpha = moonA * tw * 0.85;
+        ctx.beginPath(); ctx.arc(sx, sy, (st % 2 ? 2.1 : 1.4), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 }
 
@@ -1305,14 +1349,19 @@ function drawWorldProp(id, col, x, y, width, height){
   return true;
 }
 const OBSTACLE_ROWS = {
-  amazon:['stump','forestLog','branch'], bamboo:['stump','forestLog','branch'],
-  treehouse:['crate','stump','branch']
+  amazon:['stump','forestLog','branch'], bamboo:['stump','forestLog','branch']
 };
 function drawBiomeIcon(p, x, y, size){
+  var tid = p.themeId || currentTheme().id;
+  var localPickup = TEST_SCENE_ASSETS[tid] && TEST_SCENE_ASSETS[tid][p.kind];
+  if(localPickup && localPickup.complete && localPickup.naturalWidth){
+    ctx.drawImage(localPickup, x - size / 2, y - size / 2, size, size);
+    return true;
+  }
   if(drawWorldProp(p.themeId, ICON_KINDS.indexOf(p.kind), x-size/2, y-size/2, size, size)) return true;
   var img = TEST_OBJECT_ASSETS.biomeIcons;
   if(!img || !img.complete || !img.naturalWidth) return false;
-  var row = ICON_ROWS.indexOf(p.themeId || currentTheme().id), col = ICON_KINDS.indexOf(p.kind);
+  var row = ICON_ROWS.indexOf(tid), col = ICON_KINDS.indexOf(p.kind);
   if(row < 0 || col < 0) return false;
   var w = img.naturalWidth / 5, h = img.naturalHeight / 5;
   ctx.drawImage(img, col*w, row*h, w, h, x-size/2, y-size/2, size, size);
@@ -1507,7 +1556,8 @@ function createPlayer(charId){
   return {
     x:190, y:GROUND_Y - 68, w:52, h:68,
     vy:0, grounded:true, onPlatform:null,
-    jumps:0, maxJumps:(charId === 'owl') ? 2 : 1, jumpBuffer:0, lift:0,
+    jumps:0, maxJumps:(charId === 'owl') ? 2 : 1, jumpBuffer:0, slideBuffer:0, lift:0,
+    sliding:false, slideTimer:0,
     swing:null,
     gliding:false,
     dashing:false, dashTimer:0, dashImpactTimer:0, dashCd:0,
@@ -1536,7 +1586,10 @@ function pressJump(source){
   requestJump();
 }
 function releaseSwing(p){
-  p.swing = null; p.lift = 0; p.vy = -10; Audio2.jump();
+  p.swing = null; p.lift = 0; p.vy = -10;
+  /* 放手后保留涂涂的二段跳与滑翔余量，避免抓绳消耗空中机动能力。 */
+  p.jumps = Math.min(p.jumps, 1);
+  Audio2.jump();
 }
 function requestJump(){
   var p = player;
@@ -1544,16 +1597,41 @@ function requestJump(){
   var maxJ = CHARACTERS[Game.charId].id === 'owl' ? 2 : 1;
   if(p.swing){ releaseSwing(p); return; }
   if(p.grounded){
-    p.jumpBuffer = 0; p.lift = 18;
+    p.jumpBuffer = 0; p.slideBuffer = 0; p.lift = 18;
+    if(p.sliding){
+      var jumpFeet = p.y + p.h; p.h = 68; p.y = jumpFeet - p.h;
+      p.sliding = false; p.slideTimer = 0;
+    }
     p.vy = -13.2; p.grounded = false; p.jumps = 1;
     Audio2.jump(); puff(p.x, p.y + p.h, 6, '#ffffff');
   }else if(p.jumps < maxJ){
-    p.jumpBuffer = 0; p.lift = 0;
+    p.jumpBuffer = 0; p.slideBuffer = 0; p.lift = 0;
     p.vy = -11.4; p.jumps++;
     Audio2.doubleJump();
     ring(p.x + p.w / 2, p.y + p.h / 2, '#ffe9a8');
   }else{
     p.jumpBuffer = TUNING.inputBufferSeconds * TUNING.framesPerSecond;
+    p.slideBuffer = 0;
+  }
+}
+
+function doSlide(){
+  var p = player;
+  if(!p || Game.paused || p.swing) return;
+  p.jumpBuffer = 0;
+  if(!p.grounded){
+    /* 空中按 ↓/S：取消上升拉力和滑翔，快速落地并缓存落地滑铲 */
+    p.lift = 0; p.gliding = false;
+    p.vy = Math.max(p.vy, 12);
+    p.slideBuffer = TUNING.inputBufferSeconds * TUNING.framesPerSecond;
+    return;
+  }
+  if(!p.sliding){
+    p.slideBuffer = 0;
+    p.sliding = true; p.slideTimer = 30;
+    var slideFeet = p.y + p.h; p.h = 38; p.y = slideFeet - p.h;
+    Audio2.noise(0.14, 0.08, 600);
+    puff(p.x + 8, slideFeet, 4, 'rgba(255,255,255,.75)');
   }
 }
 
@@ -1728,6 +1806,7 @@ function resetWorld(){
 }
 
 function obstacleTypesFor(themeId){
+  if(themeId === 'appleValley') return ['rock', 'stump', 'forestLog'];
   if(WORLD_ROWS.includes(themeId)) return WORLD_OBSTACLES;
   if(themeId === 'bamboo' || themeId === 'amazon') return ['stump', 'forestLog', 'branch'];
   if(themeId === 'forest'){
@@ -1735,6 +1814,30 @@ function obstacleTypesFor(themeId){
   }
   if(themeId === 'classroom') return ['desk', 'books', 'crate'];
   return ['crate', 'branch', 'stump', 'rock'];
+}
+
+function safeObstacleSpawnX(baseX, width){
+  var x = baseX;
+  for(var tries = 0; tries < 4; tries++){
+    var conflict = platforms.find(function(pl){
+      return x + width > pl.x - 70 && x < pl.x + pl.w + 95;
+    });
+    if(!conflict) break;
+    x = Math.max(x, conflict.x + conflict.w + 110);
+  }
+  return x;
+}
+
+function safePlatformSpawnX(baseX, width){
+  var x = baseX;
+  for(var tries = 0; tries < 4; tries++){
+    var conflict = obstacles.find(function(ob){
+      return !ob.dead && x + width > ob.x - 90 && x < ob.x + ob.w + 75;
+    });
+    if(!conflict) break;
+    x = Math.max(x, conflict.x + conflict.w + 95);
+  }
+  return x;
 }
 
 function spawnObstacle(){
@@ -1754,7 +1857,7 @@ function spawnObstacle(){
   var lowBranch = type === 'branch' && Math.random() < 0.5;
   if(lowBranch){ w = 68; h = 30; }
   obstacles.push({
-    x:obstacleSpawnX(player, Game.speed), y:GROUND_Y - h - (lowBranch ? 44 : 0), w:w, h:h, type:type, lowBranch:lowBranch,
+    x:safeObstacleSpawnX(obstacleSpawnX(player, Game.speed), w), y:GROUND_Y - h - (lowBranch ? 44 : 0), w:w, h:h, type:type, lowBranch:lowBranch,
     themeId:th.id, dead:false, deadT:0, deadRot:0, scored:false
   });
 }
@@ -1763,12 +1866,13 @@ function spawnPlatform(){
   var w = 96 + Math.random() * 70;
   var y = (Math.random() < 0.5) ? (GROUND_Y - 110 - Math.random() * 40)
                                 : (GROUND_Y - 170 - Math.random() * 46);
-  platforms.push({ x:W + 40, y:y, w:w, h:18 });
+  var px = safePlatformSpawnX(W + 40, w);
+  platforms.push({ x:px, y:y, w:w, h:18 });
   /* 平台上放奖励 */
   var n = 1 + Math.floor(Math.random() * 2);
   for(var i = 0; i < n; i++){
     pickups.push({
-      x:W + 60 + i * 34, y:y - 26,
+      x:px + 20 + i * 34, y:y - 26,
       w:26, h:26,
       kind:(Math.random() < 0.42 ? 'book' : 'acorn'),
       themeId:currentTheme().id,
@@ -1934,10 +2038,15 @@ function update(dt){
   var c = CHARACTERS[Game.charId];
 
   /* --- 速度与距离 ---
-     每 1000 米才进入下一档速度，避免短时间内连续加速。 */
+     每 1000 米才进入下一档速度，避免短时间内连续加速；冲刺同步加速卷动与里程。 */
   var D = diffCfg();
   Game.speed = speedForDistance(D, Game.distance);
   var move = Game.speed * dt;
+  if(p.dashing){
+    p.dashTimer -= dt;
+    move *= 2.15;
+    if(p.dashTimer <= 0) p.dashing = false;
+  }
   Game.distance += move;
   Game.scroll += move;
 
@@ -1959,18 +2068,22 @@ function update(dt){
   /* --- 玩家物理 --- */
   updateSkillHold();
 
-  if(p.dashing){
-    p.dashTimer -= dt;
-    move *= 2.15;
-    if(p.dashTimer <= 0) p.dashing = false;
-  }
   if(p.dashCd > 0) p.dashCd -= dt * 16.6;
   if(p.dashImpactTimer > 0) p.dashImpactTimer -= dt;
   if(p.invuln > 0) p.invuln -= dt;
   if(p.hurtTimer > 0) p.hurtTimer -= dt;
   if(p.landTimer > 0) p.landTimer -= dt;
   p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+  p.slideBuffer = Math.max(0, (p.slideBuffer || 0) - dt);
   if(p.landSquash > 0) p.landSquash *= Math.pow(0.72, dt);
+
+  if(p.sliding){
+    p.slideTimer -= dt;
+    if(p.slideTimer <= 0){
+      p.sliding = false;
+      if(p.grounded){ var standFeet = p.y + p.h; p.h = 68; p.y = standFeet - p.h; }
+    }
+  }
 
   var g = GRAVITY;
   if(p.lift > 0 && p.vy < 0 && (Input.jumpHeld || (Input.pointerDown && !Input.tapHandled))){
@@ -2037,6 +2150,7 @@ function update(dt){
   }
 
   if(p.grounded && p.jumpBuffer > 0) requestJump();
+  else if(p.grounded && p.slideBuffer > 0){ p.sliding = false; doSlide(); }
 
   /* 跑动动画相位 */
   if(p.grounded && !p.sliding && !p.dashing) p.runPhase += move * 0.024;
@@ -2083,13 +2197,16 @@ function update(dt){
     if(powerups[k].x + 50 < -50) powerups.splice(k, 1);
   }
 
-  /* 飘落物（树叶/花瓣/粉笔灰） */
+  /* 飘落物（树叶/花瓣/粉笔灰/雪花/秋叶） */
   if(Math.random() < 0.05 && drifters.length < 22){
     var theme = currentTheme().id;
     var kind = 'leaf';
     var palette = ['#6fb36f','#8cc46e','#a8d47e'];
     if(theme === 'classroom'){ kind = 'chalk'; palette = ['#ffffff','#f0e6d2','#d4c4a8']; }
     else if(theme === 'treehouse'){ kind = 'petal'; palette = ['#ffd4d4','#ffe9c9','#ffc4c4']; }
+    else if(theme === 'banff'){ kind = 'chalk'; palette = ['#ffffff','#e6f4ff','#d6ecff']; }
+    else if(theme === 'appleValley'){ kind = 'leaf'; palette = ['#e85d35','#f29d35','#f6c744']; }
+    else if(theme === 'bamboo'){ kind = 'leaf'; palette = ['#88c973','#a9d977','#6db15c']; }
     drifters.push({
       x: W + 30 + Math.random() * 80, y: -20 - Math.random() * 100,
       vx: -0.6 - Math.random() * 0.9, vy: 1.2 + Math.random() * 1.3,
@@ -2324,8 +2441,8 @@ function drawButton(r, label, bg, fg){
 function cardRect(idx){ return { x: idx === 0 ? 168 : 532, y:208, w:260, h:214 }; }
 function picBtnRect(idx){ var r = cardRect(idx); return { x:r.x + 22, y:r.y + 162, w:r.w - 44, h:44 }; }
 function startBtnRect(){ return { x:380, y:436, w:200, h:64 }; }
-function againBtnRect(){ return { x:236, y:430, w:204, h:66 }; }
-function homeBtnRect(){ return { x:520, y:430, w:204, h:66 }; }
+function againBtnRect(){ return { x:236, y:434, w:204, h:64 }; }
+function homeBtnRect(){ return { x:520, y:434, w:204, h:64 }; }
 
 /* ---- 难度按钮（DIFF-001 §4.1）---- */
 function diffBtnRect(i){ return { x: 64 + i * 212, y: 134, w: 196, h: 64 }; }
@@ -2437,7 +2554,7 @@ function drawDifficultyRow(){
 }
 
 function drawMenu(){
-  var th = currentTheme();
+  var th = menuTheme();
   drawBackground(th);
   ctx.fillStyle = 'rgba(18,36,24,.42)';
   ctx.fillRect(0, 0, W, H);
@@ -2460,12 +2577,16 @@ function drawMenu(){
   ctx.fillText('最高分  ' + Game.best, W / 2, 107);
   ctx.restore();
 
-  /* 难度选择器（标题下方、角色卡片上方 —— 卡片与开始按钮之间只有 36px，塞不下 94px） */
+  /* 起点地图选择器（紧跟音乐按钮右侧，不重叠且自动限制文本宽度） */
   var sb = sceneButton();
-  ctx.save(); ctx.fillStyle = 'rgba(26,52,40,.94)';
+  ctx.save();
+  ctx.fillStyle = 'rgba(26,52,40,.92)';
   roundRect(sb.x,sb.y,sb.w,sb.h,12); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 14px system-ui,sans-serif';
-  ctx.fillText('换起点 · ' + THEMES[startScene].name.replace(/ /g,'') + '  ›', sb.x+sb.w/2, sb.y+30);
+  ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 2;
+  roundRect(sb.x,sb.y,sb.w,sb.h,12); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = 'bold 14px system-ui,sans-serif';
+  ctx.fillText('换起点 · ' + THEMES[startScene].name.replace(/ /g,'') + '  ›', sb.x+sb.w/2, sb.y+sb.h/2+1, sb.w - 18);
   ctx.restore();
   drawDifficultyRow();
 
@@ -2516,7 +2637,7 @@ function drawMenu(){
 
     /* 换自己的图 */
     var br = picBtnRect(idx);
-    var hasPic = !!(c.spriteReady || c.sheetReady);
+    var hasPic = !!c.customPic;
     ctx.fillStyle = hasPic ? '#3f9a5a' : 'rgba(61,110,79,.12)';
     roundRect(br.x, br.y, br.w, br.h, 10); ctx.fill();
     ctx.strokeStyle = hasPic ? '#2f7a46' : 'rgba(61,110,79,.40)';
@@ -2551,7 +2672,7 @@ function drawMenu(){
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   ctx.font = '14px system-ui,sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,.85)';
-  ctx.fillText('轻点空格跳 · 按住跳得更高 · 快速双击空格向亮环抛链 · 再按放手', W / 2, H - 30);
+  ctx.fillText('轻点空格跳 · 按住跳得更高 · ↓/S 滑铲速降 · 双击或技能键抓亮环', W / 2, H - 30);
   ctx.fillText('触屏：点、按住或双点屏幕 · D/Shift 或右下角按钮使用技能 · P 暂停', W / 2, H - 10);
   ctx.restore();
 }
@@ -2593,15 +2714,15 @@ function drawMusicBtn(mr){
 }
 
 function drawLinkBtn(r){
-  /* 菜单页右上角：跳转到课间小游戏合集 */
+  /* 菜单页右上角：跳转到课间小游戏合集（新标签打开） */
   ctx.fillStyle = 'rgba(74,144,217,.95)';
   roundRect(r.x, r.y, r.w, r.h, 10); ctx.fill();
   ctx.strokeStyle = '#2b6bb0'; ctx.lineWidth = 2;
   roundRect(r.x, r.y, r.w, r.h, 10); ctx.stroke();
   ctx.fillStyle = '#fff';
-  ctx.font = '500 15px system-ui,sans-serif';
+  ctx.font = '500 14px system-ui,sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'central';
-  ctx.fillText('课间游戏', r.x + r.w / 2, r.y + r.h / 2 + 1);
+  ctx.fillText('课间游戏 ↗', r.x + r.w / 2, r.y + r.h / 2 + 1);
 }
 
 function drawHUD(){
@@ -2652,7 +2773,7 @@ function drawHUD(){
     ctx.fillStyle = '#fff4d8';
     ctx.strokeStyle = 'rgba(80,30,10,.85)'; ctx.lineWidth = 5;
     var next = obstacles.find(function(ob){ return !ob.dead && ob.x > player.x + player.w; });
-    var hint = next && next.lowBranch ? '前方低枝 · 起跳越过' : '前方障碍 · 准备跳跃';
+    var hint = next && next.lowBranch ? '前方低枝 · 跳或滑铲' : '前方障碍 · 准备跳跃';
     ctx.strokeText(hint, W - 24, 120);
     ctx.fillText(hint, W - 24, 120);
   }
@@ -2832,14 +2953,14 @@ function drawGameOver(){
   ctx.fillStyle = 'rgba(14,30,20,.74)';
   ctx.fillRect(0, 0, W, H);
   ctx.textAlign = 'center';
-  ctx.font = 'bold 46px system-ui,sans-serif';
+  ctx.font = 'bold 42px system-ui,sans-serif';
   ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,.36)';
-  ctx.strokeText('这一趟跑得很棒！', W / 2, 100);
+  ctx.strokeText('这一趟跑得很棒！', W / 2, 82);
   ctx.fillStyle = '#ffd45e';
-  ctx.fillText('这一趟跑得很棒！', W / 2, 100);
+  ctx.fillText('这一趟跑得很棒！', W / 2, 82);
 
   /* 本局成绩 */
-  var px = 160, py = 140, pw = 290, ph = 250;
+  var px = 160, py = 112, pw = 290, ph = 248;
   ctx.fillStyle = '#fffdf7';
   roundRect(px, py, pw, ph, 20); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,.14)'; ctx.lineWidth = 3;
@@ -2881,12 +3002,14 @@ function drawGameOver(){
     ctx.fillText('第一名等你来！', lx + lw / 2, py + 142);
   }else{
     Game.leaderboard.forEach(function(entry, i){
-      var ry = py + 58 + i * 18;
+      var ry = py + 56 + i * 18;
       var medal = i === 0 ? '#e6af2e' : (i === 1 ? '#8f9aa4' : (i === 2 ? '#b97842' : '#6f7d72'));
+      var charLabel = entry.charId === 'owl' ? '涂涂' : '钱钱';
+      var displayName = (entry.name && entry.name !== charLabel) ? (entry.name + ' · ' + charLabel) : charLabel;
       ctx.textAlign = 'left'; ctx.font = 'bold 14px system-ui,sans-serif'; ctx.fillStyle = medal;
       ctx.fillText((i + 1) + '.', lx + 24, ry);
       ctx.fillStyle = '#45564a';
-      ctx.fillText(entry.name + ' · ' + (entry.charId === 'owl' ? '涂涂' : '钱钱'), lx + 52, ry);
+      ctx.fillText(displayName, lx + 52, ry);
       ctx.textAlign = 'right'; ctx.font = 'bold 14px system-ui,sans-serif'; ctx.fillStyle = '#3f8f57';
       ctx.fillText(String(entry.score), lx + lw - 24, ry);
     });
@@ -2898,17 +3021,17 @@ function drawGameOver(){
   ctx.textBaseline = 'alphabetic';
   ctx.font = 'bold 16px system-ui,sans-serif';
   ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.30)';
-  ctx.strokeText('难 度 · ' + GC.name, W / 2, py + ph + 10);
+  ctx.strokeText('难 度 · ' + GC.name, W / 2, py + ph + 26);
   ctx.fillStyle = GC.color;
-  ctx.fillText('难 度 · ' + GC.name, W / 2, py + ph + 10);
+  ctx.fillText('难 度 · ' + GC.name, W / 2, py + ph + 26);
 
   /* 最高分 */
   ctx.textAlign = 'center';
   var showBest = Math.max(Game.best, Math.floor(Game.score));
   var isNew = (Math.floor(Game.score) >= Game.best && Game.score > 0);
   ctx.font = 'bold 20px system-ui,sans-serif';
-  ctx.fillStyle = isNew ? '#e8912d' : '#6f7d72';
-  ctx.fillText(isNew ? '新纪录！最高分 ' + showBest : '最高分  ' + showBest, W / 2, py + ph + 34);
+  ctx.fillStyle = isNew ? '#ffd45e' : '#e4eee6';
+  ctx.fillText(isNew ? '新纪录！最高分 ' + showBest : '最高分  ' + showBest, W / 2, py + ph + 54);
 
   drawButton(againBtnRect(), '再 跑 一 次', '#4caf6d', '#ffffff', false);
   drawButton(homeBtnRect(), '换 个 小 伙伴', '#f0a83c', '#ffffff', false);
@@ -2995,8 +3118,9 @@ function render(){
       if(player.swing === pl){
         ctx.beginPath(); ctx.moveTo(ax,ay+ringRadius-2); ctx.lineTo(player.x+player.w/2,player.y+8); ctx.stroke();
       }else if(pl === targetRing){
-        ctx.strokeStyle = '#fff5bb'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(ax,ay,ringRadius+7,0,Math.PI*2); ctx.stroke();
+        var pulse = 5 + Math.sin(Game.time * 0.22) * 3;
+        ctx.strokeStyle = '#fff5bb'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(ax,ay,ringRadius+pulse,0,Math.PI*2); ctx.stroke();
       }
       ctx.restore();
     });
@@ -3224,7 +3348,13 @@ function loop(ts){
   lastTs = ts;
   if(dt > 3) dt = 3;          // 防止切后台后跳帧
   if(dt < 0) dt = 0;
-  update(dt);
+  /* 固定上限子步长积分：掉帧时保持跳跃弧度与碰撞判定一致。 */
+  var remaining = dt;
+  while(remaining > 0.0001){
+    var step = Math.min(remaining, 1);
+    update(step);
+    remaining -= step;
+  }
   render();
   requestAnimationFrame(loop);
 }
@@ -3254,7 +3384,10 @@ requestAnimationFrame(loop);
 window.__fsr = { Game:Game, applyPic:applyPic, pickPic:pickPic, CHARACTERS:CHARACTERS,
                  Buff:Buff, grantPowerup:grantPowerup, spawnPowerup:spawnPowerup,
                  Audio2:Audio2, startGame:startGame, gameOver:gameOver, addScore:addScore, update:update, doSkill:doSkill,
-                 requestJump:requestJump,
+                 requestJump:requestJump, doSlide:doSlide,
+                 sceneButton:sceneButton, menuTheme:menuTheme, nextStartScene:nextStartScene,
+                 safeObstacleSpawnX:safeObstacleSpawnX, safePlatformSpawnX:safePlatformSpawnX,
+                 THEMES:THEMES,
                  /* ---- 难度系统（DIFF-002）---- */
                  DIFF:DIFF, DIFF_ORDER:DIFF_ORDER, diffCfg:diffCfg,
                  applyDifficulty:applyDifficulty, setDifficulty:setDifficulty,

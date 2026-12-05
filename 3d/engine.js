@@ -19,10 +19,24 @@ for (const [id, level] of Object.entries(LEVELS)) {
   level.speedFactor = TUNING.levels[id].speed;
 }
 export function warningLanes(game) {
-  return [...new Set(game.obstacles.filter(ob => !ob.passed && !ob.broken &&
-    ob.distance > game.distance - 1.7 && ob.distance - game.distance <=
-    (game.speed + (ob.type === 'animal' ? ANIMAL_CHARGE_SPEED : 0)) * TUNING.warningSeconds + 1.7
-  ).map(ob => ob.lane))];
+  let first = Infinity;
+  const arrivals = [Infinity, Infinity, Infinity];
+  for (const ob of game.obstacles) {
+    const ahead = ob.distance - game.distance;
+    if (ob.passed || ob.broken || ahead < -1.7) continue;
+    const charge = ob.type === 'animal' ? Math.min(Math.max(0, ahead - 1.7), ANIMAL_CHARGE_RANGE - 1.7) : 0;
+    const seconds = Math.max(0, ahead - 1.7 - charge) / game.speed + charge / (game.speed + ANIMAL_CHARGE_SPEED);
+    if (seconds > 2) continue;
+    arrivals[ob.lane + 1] = Math.min(arrivals[ob.lane + 1], seconds);
+    first = Math.min(first, seconds);
+  }
+  return [-1, 0, 1].filter(lane => Number.isFinite(arrivals[lane + 1]) && arrivals[lane + 1] <= first + 0.45);
+}
+export function escapeLane(current, blocked) {
+  if (!blocked.length) return null;
+  if (!blocked.includes(current)) return current;
+  return [0, -1, 1].filter(lane => !blocked.includes(lane))
+    .sort((a, b) => Math.abs(a-current) - Math.abs(b-current))[0] ?? null;
 }
 export const MAPS = [
   { id: 'china', label: '中国竹林', goal: 20000, speed: 24, reaction: 2.7, double: 0.18 },
@@ -152,11 +166,12 @@ export class Runner {
       }
       this.previousSafe = safe;
       const row = { distance: z, blocked: [...blocked], safe, passed: false, hit: false };
-      blocked.forEach(l => this.obstacles.push({ id: ++this.id, lane: l, distance: z, type, row, passed: false, broken: false }));
+      const secondType = this.sceneV2 && n % 2 === 0 ? (type === 'branch' ? 'log' : 'branch') : type;
+      blocked.forEach((l, i) => this.obstacles.push({ id: ++this.id, lane: l, distance: z, type: i === 0 ? type : secondType, row, passed: false, broken: false }));
       this.rows.push(row);
       for (let i = 0; i < 3; i++) this.pickups.push({ id: ++this.id, kind: 'acorn', lane: safe, distance: z - 12 + i * 4, y: 0.8, taken: false });
       if (!animal) for (let i = 0; i < 6; i++) this.pickups.push({ id: ++this.id, kind: 'acorn', lane, distance: z - 10 + i * 3, y: type === 'branch' ? 0.8 : 1.8, taken: false });
-      if (blocked.length === 2) for (let i = 0; i < 3; i++) this.pickups.push({ id: ++this.id, kind: 'acorn', lane: blocked[1], distance: z - 12 + i * 4, y: type === 'branch' ? 0.8 : 1.8, taken: false });
+      if (blocked.length === 2) for (let i = 0; i < 3; i++) this.pickups.push({ id: ++this.id, kind: 'acorn', lane: blocked[1], distance: z - 12 + i * 4, y: secondType === 'branch' ? 0.8 : 1.8, taken: false });
       if (n % 7 === 0) {
         const kind = this.sceneV2 ? ['shield', 'magnet', 'double', 'dash-refill'][n / 7 % 4] : n % 14 === 0 ? 'shield' : 'magnet';
         this.pickups.push({ id: ++this.id, kind, lane: kind === 'shield' ? safe : lane, distance: z - 20, y: 0.85, taken: false });
@@ -236,7 +251,7 @@ export class Runner {
             }
           }
         } else if (ob.type !== 'animal' && !ob.rewarded && previous < ob.distance && this.distance >= ob.distance) {
-          ob.rewarded = true; this.precisionStreak++;
+          ob.rewarded = true; ob.passed = true; this.precisionStreak++;
           const combo = this.precisionStreak === 3;
           this.addScore(10 + (combo ? 30 : 0));
           this.events.push({ type: 'precision', combo, streak: this.precisionStreak, lane: ob.lane, distance: ob.distance });
